@@ -150,7 +150,7 @@
     <button
       class="px-3 py-1 rounded border border-gray-600 text-gray-400 text-xs font-medium hover:bg-[#3c3c3c] transition h-8"
       onclick={() =>
-        preview.jumpToLine(editorRef ? editorRef.getCursorLine() : 0)}
+        preview.jumpToPos(editorRef ? editorRef.getCursorPos() : 0)}
       title="Sync preview to cursor position"
     >
       <BoxArrowInDownRight />
