@@ -1,4 +1,4 @@
-ARG RUST_VERSION=1.93
+ARG RUST_VERSION=1.100
 ARG NODE_VERSION=25.6.0
 
 # ============================
