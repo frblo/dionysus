@@ -206,7 +206,10 @@ impl RoomManager {
         let (tx, mut rx) = mpsc::unbounded_channel::<Vec<u8>>();
         let storage = self.storage.clone();
 
-        let doc_for_snapshots = doc.clone();
+        // A separate document that only observes updates once they have been
+        // appended to the log. The live document may already contain later
+        // updates that are still queued, so it must not be used for snapshots.
+        let doc_for_snapshots = fork_doc(&doc)?;
         let snapshot_every = self.snapshot_every_n_updates;
 
         let (persisted_tx, persisted_rx) = watch::channel(0u64);
@@ -227,7 +230,25 @@ impl RoomManager {
                             last_seq = seq;
                             since_snapshot += 1;
 
-                            if since_snapshot >= snapshot_every {
+                            // Bring the snapshot document up to this seq. Only
+                            // do this after the update was persisted, so the
+                            // snapshot always matches the log exactly.
+                            let snapshot_doc_updated = match yrs::Update::decode_v1(&update_bytes)
+                            {
+                                Ok(update) => {
+                                    doc_for_snapshots.transact_mut().apply_update(update);
+                                    true
+                                }
+                                Err(e) => {
+                                    tracing::error!(
+                                        error = %e,
+                                        "failed to decode persisted update for snapshot document"
+                                    );
+                                    false
+                                }
+                            };
+
+                            if snapshot_doc_updated && since_snapshot >= snapshot_every {
                                 // Encode full doc state as an update (v1) and store snapshot.
                                 let bytes = doc_for_snapshots
                                     .transact()
@@ -338,6 +359,16 @@ impl RoomManager {
     }
 
     pub async fn load_doc_at(&self, room_id: Uuid, covered_through: LogSeq) -> Result<Doc, Error> {
+        let Some(info) = self.storage.get_room_info(room_id).await? else {
+            return Err(Error::NotFound);
+        };
+        if covered_through > info.last_seq {
+            return Err(Error::InvalidArgument(format!(
+                "covered_through {covered_through} is beyond latest update {}",
+                info.last_seq
+            )));
+        }
+
         let doc = Doc::new();
         let snap = self
             .storage
@@ -394,16 +425,6 @@ impl RoomManager {
         room_id: Uuid,
         covered_through: LogSeq,
     ) -> Result<(), Error> {
-        let Some(info) = self.storage.get_room_info(room_id).await? else {
-            return Err(Error::NotFound);
-        };
-        if covered_through > info.last_seq {
-            return Err(Error::InvalidArgument(format!(
-                "covered_through {covered_through} is beyond latest update {}",
-                info.last_seq
-            )));
-        }
-
         let content = self.load_doc_text_at(room_id, covered_through).await?;
         let room = self.connect(room_id).await?;
 
@@ -428,6 +449,17 @@ impl RoomManager {
         self.disconnect(room_id).await;
         result
     }
+}
+
+/// Creates an independent copy of `doc`'s current state.
+fn fork_doc(doc: &Doc) -> Result<Doc, Error> {
+    let fork = Doc::new();
+    let state = doc
+        .transact()
+        .encode_state_as_update_v1(&yrs::StateVector::default());
+    let update = yrs::Update::decode_v1(&state)?;
+    fork.transact_mut().apply_update(update);
+    Ok(fork)
 }
 
 fn doc_text(doc: &Doc) -> String {
