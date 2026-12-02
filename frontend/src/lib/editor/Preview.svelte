@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { onMount, onDestroy } from "svelte";
+  import { onMount, onDestroy, untrack } from "svelte";
 
   import { preview } from "$lib/state/preview.svelte";
   import init, { get_css } from "$lib/converter/pkg/converter";
-  import { scrollPreviewToLine } from "$lib/editor/scroll";
+  import { scrollPreviewToPos } from "$lib/editor/scroll";
+  import { utf8ToUtf16Offset } from "$lib/editor/offsets";
   import { editor } from "$lib/state/editor.svelte";
 
   let styleEl: Element;
@@ -21,10 +22,15 @@
   $effect(() => {
     if (previewEl) {
       preview.scrollTick;
-      scrollPreviewToLine(
-        preview.targetLine,
-        previewEl,
-        preview.scrollBehavior,
+      // Only re-run on explicit scroll requests, not on every regeneration
+      // (which would scroll on remote changes too).
+      untrack(() =>
+        scrollPreviewToPos(
+          preview.targetPos,
+          preview.source,
+          previewEl!,
+          preview.scrollBehavior,
+        ),
       );
     }
   });
@@ -37,10 +43,10 @@
   bind:this={previewEl}
   class="w-full h-full border-none bg-white overflow-y-auto text-black"
   onclick={(e) => {
-    const el = (e.target as HTMLElement).closest("[data-start-line]");
+    const el = (e.target as HTMLElement).closest<HTMLElement>("[data-start]");
     if (!el) return;
-    const line = parseInt((el as HTMLElement).dataset.startLine!);
-    editor.scrollToLine(line);
+    const byteOffset = parseInt(el.dataset.start!);
+    editor.scrollToPos(utf8ToUtf16Offset(preview.source, byteOffset));
   }}
 >
   {@html preview.html}

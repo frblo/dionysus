@@ -3,7 +3,8 @@ import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 
 export type Scene = {
   name: string;
-  line: number;
+  /** Start of the scene heading, as a UTF-16 offset into the document. */
+  pos: number;
 };
 
 export const scenes = $state<{ list: Scene[] }>({
@@ -30,7 +31,7 @@ export const sceneScanner = ViewPlugin.fromClass(
           if (node.name === "scene_heading") {
             foundScenes.push({
               name: state.sliceDoc(node.from, node.to),
-              line: state.doc.lineAt(node.from).number,
+              pos: node.from,
             });
           }
         },

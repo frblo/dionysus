@@ -64,8 +64,7 @@
         if (!scrollOnPreview || !view) return;
 
         await tick();
-        const head = view.state.selection.main.head;
-        preview.scrollToLine(view.state.doc.lineAt(head).number);
+        preview.scrollToPos(view.state.selection.main.head);
       },
       50,
     );
@@ -167,7 +166,7 @@
 
   $effect(() => {
     editor.scrollTick;
-    jumpToLine(editor.targetLine);
+    jumpToPos(editor.targetPos);
   });
 
   export function getContent() {
@@ -178,16 +177,15 @@
     return room_info.room_name;
   }
 
-  export function getCursorLine() {
+  export function getCursorPos() {
     if (!view) return 0;
-    const head = view.state.selection.main.head;
-    return view.state.doc.lineAt(head).number;
+    return view.state.selection.main.head;
   }
 
-  export function jumpToLine(line: number) {
+  export function jumpToPos(target: number) {
     if (!view) return;
 
-    const pos = view.state.doc.line(line).from;
+    const pos = Math.min(Math.max(target, 0), view.state.doc.length);
     view.dispatch({
       selection: { anchor: pos, head: pos },
       effects: EditorView.scrollIntoView(pos, { y: "start" }),

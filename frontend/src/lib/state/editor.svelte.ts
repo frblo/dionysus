@@ -1,9 +1,10 @@
 class EditorState {
-  targetLine = $state(1);
+  /** Target position as a UTF-16 offset into the editor document. */
+  targetPos = $state(0);
   scrollTick = $state(0);
 
-  scrollToLine(line: number) {
-    this.targetLine = line;
+  scrollToPos(pos: number) {
+    this.targetPos = pos;
     this.scrollTick++;
   }
 }

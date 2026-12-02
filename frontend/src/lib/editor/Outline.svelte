@@ -6,9 +6,9 @@
 
   let { editorRef } = $props();
 
-  function handleSceneClick(line: number) {
-    preview.jumpToLine(line);
-    editorRef?.jumpToLine(line);
+  function handleSceneClick(pos: number) {
+    preview.jumpToPos(pos);
+    editorRef?.jumpToPos(pos);
   }
 </script>
 
@@ -32,7 +32,7 @@
         {#each scenes.list as scene, index}
           <button
             class="w-full text-left px-4 py-2 text-sm text-gray-300 hover:bg-[#37373d] hover:text-white transition-colors truncate border-l-2 border-transparent focus:border-blue-500 outline-none"
-            onclick={() => handleSceneClick(scene.line)}
+            onclick={() => handleSceneClick(scene.pos)}
           >
             <span class="text-gray-600">{index + 1}.</span>
             {scene.name || "Untitled Scene"}

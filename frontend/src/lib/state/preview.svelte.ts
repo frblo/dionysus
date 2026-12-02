@@ -2,29 +2,33 @@ import { generate_html } from "$lib/converter/pkg/converter";
 
 class PreviewState {
   html = $state("");
-  targetLine = $state(0);
+  source = $state("");
+  /** Target position as a UTF-16 offset into the editor document. */
+  targetPos = $state(0);
   scrollTick = $state(0);
   scrollBehavior: ScrollLogicalPosition = $state("nearest");
 
   generatePreview = (script: string) => {
     this.html = generate_html(script);
+    this.source = script;
   };
 
   reset = () => {
     this.html = "";
-    this.targetLine = 0;
+    this.source = "";
+    this.targetPos = 0;
     this.scrollTick = 0;
     this.scrollBehavior = "nearest";
   };
 
-  scrollToLine = (line: number) => {
-    this.targetLine = line;
+  scrollToPos = (pos: number) => {
+    this.targetPos = pos;
     this.scrollTick++;
     this.scrollBehavior = "nearest";
   };
 
-  jumpToLine = (line: number) => {
-    this.targetLine = line;
+  jumpToPos = (pos: number) => {
+    this.targetPos = pos;
     this.scrollTick++;
     this.scrollBehavior = "start";
   };
