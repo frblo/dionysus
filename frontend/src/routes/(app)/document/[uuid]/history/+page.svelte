@@ -111,6 +111,15 @@
     }
   }
 
+  function findReplacementVersion(
+    seq: number,
+    candidates: VersionEntry[],
+  ): VersionEntry | null {
+    return (
+      candidates.find((version) => version.seq >= seq) ?? candidates[0] ?? null
+    );
+  }
+
   async function refreshVersions() {
     if (!roomId || refreshing) return;
 
@@ -121,11 +130,27 @@
       const updatedVersions = await listVersions(fetch, roomId);
       versions = updatedVersions;
 
-      // If the history was empty when the page loaded, show the newest
-      // version now that one exists.
-      if (displayedSeq === null) {
+      const currentSeq = selectedSeq ?? displayedSeq;
+
+      if (currentSeq === null) {
+        // If the history was empty when the page loaded, show the newest
+        // version now that one exists.
         const latest = updatedVersions[0];
         if (latest) await selectVersion(latest.seq);
+      } else if (
+        !updatedVersions.some((version) => version.seq === currentSeq)
+      ) {
+        // The version being viewed was replaced by a newer update in the same
+        // grouping interval.
+        const replacement = findReplacementVersion(currentSeq, updatedVersions);
+        if (replacement) {
+          await selectVersion(replacement.seq);
+        } else {
+          selectedSeq = null;
+          displayedSeq = null;
+          content = "";
+          previousContent = null;
+        }
       }
     } catch (e) {
       error =
