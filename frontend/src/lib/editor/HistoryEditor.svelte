@@ -8,7 +8,6 @@
   import {
     applyEditorSettings,
     createEditorView,
-    getEditorContent,
   } from "$lib/editor/editor-setup";
 
   let {
@@ -27,6 +26,10 @@
 
   const vimExt = createBasicVim();
 
+  function withFinalNewline(text: string): string {
+    return text.length > 0 && !text.endsWith("\n") ? `${text}\n` : text;
+  }
+
   function createView(currentContent: string, previous: string | null) {
     view?.destroy();
 
@@ -35,7 +38,7 @@
     if (previous !== null) {
       extensions.push(
         unifiedMergeView({
-          original: previous,
+          original: withFinalNewline(previous),
           mergeControls: false,
         }),
       );
@@ -43,7 +46,7 @@
 
     view = createEditorView({
       parent: editorEl,
-      doc: currentContent,
+      doc: withFinalNewline(currentContent),
       readOnly: true,
       extensions,
     });
@@ -79,7 +82,7 @@
   });
 
   export function getContent() {
-    return getEditorContent(view);
+    return content;
   }
 </script>
 
