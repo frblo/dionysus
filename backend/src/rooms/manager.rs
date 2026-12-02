@@ -1,18 +1,22 @@
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::{collections::HashMap, sync::Arc};
 
+use chrono::Duration;
 use tokio::sync::broadcast;
 use tokio::sync::{RwLock, mpsc, watch};
 use tracing::Instrument;
 use uuid::Uuid;
 use yrs::sync::Awareness;
 use yrs::updates::decoder::Decode;
-use yrs::{Doc, ReadTxn, Subscription, Transact};
+use yrs::{Doc, GetString, ReadTxn, Subscription, Text, Transact, WriteTxn};
 use yrs_axum::{AwarenessRef, broadcast::BroadcastGroup};
 
 use crate::rooms::error::Error;
 use crate::rooms::routes::RoomDelta;
-use crate::rooms::storage::{self, LoadUpdatesOptions, RoomInfo, Storage};
+use crate::rooms::storage::{self, LoadUpdatesOptions, LogSeq, RoomInfo, Storage};
+
+/// Name of the Yjs text root used by the editor.
+const DOC_TEXT_NAME: &str = "codemirror";
 
 pub struct LiveRoom {
     pub bcast: Arc<BroadcastGroup>,
@@ -141,12 +145,36 @@ impl RoomManager {
 
     /// Gets room info
     pub async fn room_info(&self, room_id: Uuid) -> Result<Option<storage::RoomInfo>, Error> {
+        self.wait_for_persisted_updates(room_id).await;
         self.storage.get_room_info(room_id).await
+    }
+
+    /// Gets room updates
+    pub async fn list_updates(
+        &self,
+        room_id: Uuid,
+        interval: Duration,
+    ) -> Result<Vec<storage::UpdateInfo>, Error> {
+        self.wait_for_persisted_updates(room_id).await;
+        self.storage.list_grouped_updates(room_id, interval).await
     }
 
     /// Gets the [`LiveRoom`] for the room if it exists in memory
     async fn get_live(&self, room_id: Uuid) -> Option<Arc<LiveRoom>> {
         self.live.read().await.get(&room_id).cloned()
+    }
+
+    /// Waits until every update applied to the live document has also been
+    /// written to storage.
+    ///
+    /// Reads that are served from storage must wait first, otherwise they can
+    /// miss edits that are still sitting in the asynchronous persistence
+    /// queue. When the room is not live its queue was already drained before
+    /// eviction, so there is nothing to wait for.
+    async fn wait_for_persisted_updates(&self, room_id: Uuid) {
+        if let Some(room) = self.get_live(room_id).await {
+            room.wait_for_drain().await;
+        }
     }
 
     /// Creates a [`LiveRoom`] for the room, if it already exists return the existing
@@ -193,7 +221,10 @@ impl RoomManager {
         let (tx, mut rx) = mpsc::unbounded_channel::<Vec<u8>>();
         let storage = self.storage.clone();
 
-        let doc_for_snapshots = doc.clone();
+        // A separate document that only observes updates once they have been
+        // appended to the log. The live document may already contain later
+        // updates that are still queued, so it must not be used for snapshots.
+        let doc_for_snapshots = fork_doc(&doc)?;
         let snapshot_every = self.snapshot_every_n_updates;
 
         let (persisted_tx, persisted_rx) = watch::channel(0u64);
@@ -214,7 +245,25 @@ impl RoomManager {
                             last_seq = seq;
                             since_snapshot += 1;
 
-                            if since_snapshot >= snapshot_every {
+                            // Bring the snapshot document up to this seq. Only
+                            // do this after the update was persisted, so the
+                            // snapshot always matches the log exactly.
+                            let snapshot_doc_updated = match yrs::Update::decode_v1(&update_bytes)
+                            {
+                                Ok(update) => {
+                                    doc_for_snapshots.transact_mut().apply_update(update);
+                                    true
+                                }
+                                Err(e) => {
+                                    tracing::error!(
+                                        error = %e,
+                                        "failed to decode persisted update for snapshot document"
+                                    );
+                                    false
+                                }
+                            };
+
+                            if snapshot_doc_updated && since_snapshot >= snapshot_every {
                                 // Encode full doc state as an update (v1) and store snapshot.
                                 let bytes = doc_for_snapshots
                                     .transact()
@@ -323,4 +372,116 @@ impl RoomManager {
 
         Ok(doc)
     }
+
+    pub async fn load_doc_at(&self, room_id: Uuid, covered_through: LogSeq) -> Result<Doc, Error> {
+        self.wait_for_persisted_updates(room_id).await;
+
+        let Some(info) = self.storage.get_room_info(room_id).await? else {
+            return Err(Error::NotFound);
+        };
+        if covered_through > info.last_seq {
+            return Err(Error::InvalidArgument(format!(
+                "covered_through {covered_through} is beyond latest update {}",
+                info.last_seq
+            )));
+        }
+
+        let doc = Doc::new();
+        let snap = self
+            .storage
+            .load_snapshot_best(room_id, Some(covered_through))
+            .await?;
+
+        let start_from = if let Some(s) = snap {
+            // Apply snapshot
+            let mut txn = doc.transact_mut();
+            let update = yrs::Update::decode_v1(&s.bytes)?;
+            txn.apply_update(update);
+
+            s.covered_through + 1
+        } else {
+            1
+        };
+
+        let updates = self
+            .storage
+            .load_updates(
+                room_id,
+                LoadUpdatesOptions {
+                    from: Some(start_from),
+                    to: Some(covered_through),
+                },
+            )
+            .await?;
+
+        {
+            let mut txn = doc.transact_mut();
+            for u in updates {
+                let update = yrs::Update::decode_v1(&u.bytes)?;
+                txn.apply_update(update);
+            }
+        }
+
+        Ok(doc)
+    }
+
+    pub async fn load_doc_text_at(
+        &self,
+        room_id: Uuid,
+        covered_through: LogSeq,
+    ) -> Result<String, Error> {
+        let doc = self.load_doc_at(room_id, covered_through).await?;
+        Ok(doc_text(&doc))
+    }
+
+    /// Replaces the live document content with the text of the version at
+    /// `covered_through`, without restoring the update log.
+    #[tracing::instrument(skip_all, fields(room_id = %room_id, covered_through))]
+    pub async fn restore_version(
+        &self,
+        room_id: Uuid,
+        covered_through: LogSeq,
+    ) -> Result<(), Error> {
+        let content = self.load_doc_text_at(room_id, covered_through).await?;
+        let room = self.connect(room_id).await?;
+
+        let result = async {
+            {
+                let awareness = room.awareness.write().await;
+                let mut txn = awareness.doc().transact_mut();
+                let text = txn.get_or_insert_text(DOC_TEXT_NAME);
+                let len = text.len(&txn);
+                if len > 0 {
+                    text.remove_range(&mut txn, 0, len);
+                }
+                text.insert(&mut txn, 0, &content);
+            }
+
+            // Make sure the restore update has been appended before reporting success.
+            room.wait_for_drain().await;
+            Ok(())
+        }
+        .await;
+
+        self.disconnect(room_id).await;
+        result
+    }
+}
+
+/// Creates an independent copy of `doc`'s current state.
+fn fork_doc(doc: &Doc) -> Result<Doc, Error> {
+    let fork = Doc::new();
+    let state = doc
+        .transact()
+        .encode_state_as_update_v1(&yrs::StateVector::default());
+    let update = yrs::Update::decode_v1(&state)?;
+    fork.transact_mut().apply_update(update);
+    Ok(fork)
+}
+
+fn doc_text(doc: &Doc) -> String {
+    let txn = doc.transact();
+    txn.get_text(DOC_TEXT_NAME)
+        .map(|text| text.get_string(&txn))
+        .unwrap_or_default()
 }
