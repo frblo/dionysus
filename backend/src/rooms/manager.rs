@@ -145,6 +145,7 @@ impl RoomManager {
 
     /// Gets room info
     pub async fn room_info(&self, room_id: Uuid) -> Result<Option<storage::RoomInfo>, Error> {
+        self.wait_for_persisted_updates(room_id).await;
         self.storage.get_room_info(room_id).await
     }
 
@@ -154,12 +155,26 @@ impl RoomManager {
         room_id: Uuid,
         interval: Duration,
     ) -> Result<Vec<storage::UpdateInfo>, Error> {
+        self.wait_for_persisted_updates(room_id).await;
         self.storage.list_grouped_updates(room_id, interval).await
     }
 
     /// Gets the [`LiveRoom`] for the room if it exists in memory
     async fn get_live(&self, room_id: Uuid) -> Option<Arc<LiveRoom>> {
         self.live.read().await.get(&room_id).cloned()
+    }
+
+    /// Waits until every update applied to the live document has also been
+    /// written to storage.
+    ///
+    /// Reads that are served from storage must wait first, otherwise they can
+    /// miss edits that are still sitting in the asynchronous persistence
+    /// queue. When the room is not live its queue was already drained before
+    /// eviction, so there is nothing to wait for.
+    async fn wait_for_persisted_updates(&self, room_id: Uuid) {
+        if let Some(room) = self.get_live(room_id).await {
+            room.wait_for_drain().await;
+        }
     }
 
     /// Creates a [`LiveRoom`] for the room, if it already exists return the existing
@@ -359,6 +374,8 @@ impl RoomManager {
     }
 
     pub async fn load_doc_at(&self, room_id: Uuid, covered_through: LogSeq) -> Result<Doc, Error> {
+        self.wait_for_persisted_updates(room_id).await;
+
         let Some(info) = self.storage.get_room_info(room_id).await? else {
             return Err(Error::NotFound);
         };
