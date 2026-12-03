@@ -12,7 +12,7 @@ use tokio_stream::StreamExt;
 use tokio_stream::wrappers::{BroadcastStream, errors::BroadcastStreamRecvError};
 
 use crate::auth::{AuthError, LoginOutcome, PendingLinkInfo, Profile, UserEvent, UserId};
-use crate::authz::{Actor, GlobalRole};
+use crate::authz::{Actor, GlobalRole, RoomRole};
 use crate::{auth::session::AuthSession, state::AppState};
 
 #[derive(Serialize)]
@@ -55,6 +55,16 @@ pub struct RoleChangedEvent {
 #[cfg_attr(test, ts(export, export_to = "UserEvents.ts"))]
 pub struct DisplayNameChangedEvent {
     display_name: String,
+}
+
+/// Payload of the `room-role-changed` SSE event. `role` is `null` when the
+/// user was removed from the room.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(export, export_to = "UserEvents.ts"))]
+pub struct RoomRoleChangedEvent {
+    room_id: uuid::Uuid,
+    role: Option<RoomRole>,
 }
 
 pub async fn me(
@@ -122,6 +132,13 @@ pub async fn sse(
             }) if user_id == my_user_id => Event::default()
                 .event("display-name-changed")
                 .json_data(DisplayNameChangedEvent { display_name }),
+            Ok(UserEvent::RoomRoleChanged {
+                user_id,
+                room_id,
+                role,
+            }) if user_id == my_user_id => Event::default()
+                .event("room-role-changed")
+                .json_data(RoomRoleChangedEvent { room_id, role }),
             Ok(_) => return None,
             Err(BroadcastStreamRecvError::Lagged(n)) => {
                 tracing::warn!(missed_messages = n, "SSE recv lagged; requesting resync");

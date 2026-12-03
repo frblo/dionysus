@@ -1,7 +1,8 @@
 use tokio::sync::broadcast;
+use uuid::Uuid;
 
 use crate::auth::UserId;
-use crate::authz::GlobalRole;
+use crate::authz::{GlobalRole, RoomRole};
 
 /// Something about a user changed that their open sessions should react to.
 #[derive(Debug, Clone)]
@@ -13,6 +14,11 @@ pub enum UserEvent {
     DisplayNameChanged {
         user_id: UserId,
         display_name: String,
+    },
+    RoomRoleChanged {
+        user_id: UserId,
+        room_id: Uuid,
+        role: Option<RoomRole>,
     },
 }
 
@@ -41,6 +47,15 @@ impl UserEvents {
         let _ = self.tx.send(UserEvent::DisplayNameChanged {
             user_id,
             display_name: display_name.to_string(),
+        });
+    }
+
+    /// `role` [`None`] signals that the role was removed.
+    pub fn room_role_changed(&self, user_id: UserId, room_id: Uuid, role: Option<RoomRole>) {
+        let _ = self.tx.send(UserEvent::RoomRoleChanged {
+            user_id,
+            room_id,
+            role,
         });
     }
 }
