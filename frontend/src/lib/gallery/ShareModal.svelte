@@ -4,20 +4,25 @@
   import type { RoomMember } from "$lib/api/generated/RoomMember";
   import type { RoomRole } from "$lib/api/generated/RoomRole";
   import type { Candidate } from "$lib/api/generated/rooms/members/Candidate";
+  import type { RoomInvite } from "$lib/api/generated/rooms/invites/RoomInvite";
   import { debounce } from "$lib/utils/debounce";
 
   const ROLES: RoomRole[] = ["viewer", "editor", "owner"];
+  const LINK_ROLES: RoomRole[] = ["viewer", "editor"];
 
   let members = $state<RoomMember[]>([]);
   let searchInput = $state("");
   let searchResults = $state<Candidate[]>([]);
   let selectedRole = $state<Record<string, RoomRole>>({});
+  let invites = $state<RoomInvite[]>([]);
+  let copiedRole = $state<RoomRole | null>(null);
   let errorMessage = $state("");
 
   function closeShareModal() {
     galleryState.modalOpen = GalleryModals.None;
     searchInput = "";
     searchResults = [];
+    copiedRole = null;
     errorMessage = "";
   }
 
@@ -50,8 +55,77 @@
   $effect(() => {
     if (galleryState.modalOpen === GalleryModals.Share) {
       loadMembers();
+      loadInvites();
     }
   });
+
+  async function loadInvites() {
+    const response = await fetch(
+      `/api/rooms/invites/${galleryState.targetedId}`,
+      { credentials: "include" },
+    );
+    if (response.ok) {
+      invites = await response.json();
+    }
+  }
+
+  function inviteFor(role: RoomRole): RoomInvite | undefined {
+    return invites.find((i) => i.role === role);
+  }
+
+  function inviteUrl(invite: RoomInvite): string {
+    return `${location.origin}/join/${invite.token}`;
+  }
+
+  let copiedTimeout: ReturnType<typeof setTimeout> | undefined;
+
+  async function copyInvite(invite: RoomInvite) {
+    await navigator.clipboard.writeText(inviteUrl(invite));
+    copiedRole = invite.role;
+    clearTimeout(copiedTimeout);
+    copiedTimeout = setTimeout(() => (copiedRole = null), 2000);
+  }
+
+  // Creates the link for `role`, or replaces it if one exists.
+  async function resetInvite(role: RoomRole) {
+    if (
+      inviteFor(role) &&
+      !confirm(`Reset the ${role} link? The current link will stop working.`)
+    ) {
+      return;
+    }
+    errorMessage = "";
+
+    const response = await fetch(
+      `/api/rooms/invites/${galleryState.targetedId}/${role}`,
+      { method: "PUT", credentials: "include" },
+    );
+
+    if (response.ok) {
+      copiedRole = null;
+      await loadInvites();
+    } else {
+      errorMessage = "Failed to create link.";
+    }
+  }
+
+  async function disableInvite(role: RoomRole) {
+    if (!confirm(`Disable the ${role} link? It will stop working.`)) {
+      return;
+    }
+    errorMessage = "";
+
+    const response = await fetch(
+      `/api/rooms/invites/${galleryState.targetedId}/${role}`,
+      { method: "DELETE", credentials: "include" },
+    );
+
+    if (response.ok) {
+      await loadInvites();
+    } else {
+      errorMessage = "Failed to disable link.";
+    }
+  }
 
   async function addMember(userId: string) {
     errorMessage = "";
@@ -161,6 +235,51 @@
           </li>
         {/each}
       </ul>
+    </div>
+
+    <div class="mt-4">
+      <h3 class="text-xs uppercase text-gray-500 mb-2">Invite links</h3>
+      <ul class="space-y-1">
+        {#each LINK_ROLES as role (role)}
+          {@const invite = inviteFor(role)}
+          <li class="flex items-center justify-between text-xs text-gray-300">
+            <span class="uppercase text-gray-500">{role}</span>
+            <span class="flex items-center gap-2 shrink-0">
+              {#if invite}
+                <button
+                  class="text-blue-400 hover:text-blue-300"
+                  onclick={() => copyInvite(invite)}
+                >
+                  {copiedRole === role ? "Copied!" : "Copy link"}
+                </button>
+                <button
+                  class="text-gray-400 hover:text-gray-300"
+                  onclick={() => resetInvite(role)}
+                >
+                  Reset
+                </button>
+                <button
+                  class="text-red-400 hover:text-red-300"
+                  onclick={() => disableInvite(role)}
+                >
+                  Disable
+                </button>
+              {:else}
+                <button
+                  class="text-blue-400 hover:text-blue-300"
+                  onclick={() => resetInvite(role)}
+                >
+                  Create link
+                </button>
+              {/if}
+            </span>
+          </li>
+        {/each}
+      </ul>
+      <p class="text-[10px] text-gray-500 mt-2">
+        Anyone with a link can join after logging in. Resetting or disabling a
+        link doesn't remove people who already joined.
+      </p>
     </div>
   </Modal>
 {/if}
