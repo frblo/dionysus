@@ -8,7 +8,7 @@ use axum::{
 use uuid::Uuid;
 
 use crate::{
-    auth::{AuthError, AuthSession, UserId},
+    auth::{AuthError, AuthSession, UserId, mask_email},
     authz::{self, Actor, RoomAction, RoomMember, RoomRole},
     rooms::{self, routes::RoomDelta},
     state::AppState,
@@ -147,15 +147,15 @@ async fn remove_member(
     Ok(())
 }
 
-/// The shape returned by [`search_candidates`]. Contains only the information
-/// necessary for the member search.
+/// The shape returned by [`search_candidates`]. Contains only what's needed to pick
+/// the right person. The email is masked so search can't harvest addresses.
 #[derive(Debug, serde::Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[cfg_attr(test, ts(export, export_to = "rooms/members/Candidate.ts"))]
 pub struct Candidate {
     pub id: UserId,
     pub display_name: String,
-    pub created_at: chrono::DateTime<chrono::Utc>,
+    pub masked_email: String,
 }
 
 #[derive(serde::Deserialize)]
@@ -175,14 +175,16 @@ async fn search_candidates(
         .require_room(&actor, RoomAction::ManageMembers, room_id)
         .await?;
 
-    let candidates = state.auth.search_users(&query.q).await?;
+    let candidates = state.auth.search_users_by_email(&query.q).await?;
     Ok(Json(
         candidates
             .into_iter()
-            .map(|u| Candidate {
-                id: u.id,
-                display_name: u.display_name,
-                created_at: u.created_at,
+            .filter_map(|u| {
+                Some(Candidate {
+                    id: u.id,
+                    masked_email: mask_email(u.email.as_deref()?),
+                    display_name: u.display_name,
+                })
             })
             .collect(),
     ))
