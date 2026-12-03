@@ -40,6 +40,7 @@ pub fn router() -> Router<AppState> {
         .route("/version_at/{room_id}", get(get_document_at))
         .route("/restore/{room_id}", post(restore_version))
         .merge(crate::rooms::members::router())
+        .merge(crate::rooms::invites::router())
 }
 
 #[derive(Debug, Clone)]

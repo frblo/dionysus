@@ -1,4 +1,5 @@
 pub mod error;
+pub mod invites;
 pub mod manager;
 pub mod members;
 mod repo;
