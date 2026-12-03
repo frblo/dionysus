@@ -100,6 +100,10 @@ async fn add_member(
         .authz
         .grant_role(room_id, &subject, payload.role)
         .await?;
+    state
+        .auth
+        .events()
+        .room_role_changed(subject.id, room_id, Some(payload.role));
 
     let info = state
         .rooms
@@ -129,6 +133,10 @@ async fn remove_member(
     let subject = Actor { id: target.id };
 
     state.authz.revoke_role(room_id, &subject).await?;
+    state
+        .auth
+        .events()
+        .room_role_changed(subject.id, room_id, None);
 
     let info = state
         .rooms
