@@ -32,7 +32,7 @@
   }
 
   const runSearch = debounce(async (q: string) => {
-    if (q.trim().length < 2) {
+    if (q.trim().length < 3) {
       searchResults = [];
       return;
     }
@@ -124,14 +124,14 @@
       <h3 class="text-xs uppercase text-gray-500 mb-2">Add someone</h3>
       <input
         type="text"
-        placeholder="Search by name (2+ characters)"
+        placeholder="Search by email (3+ characters)"
         bind:value={searchInput}
         oninput={onSearchInput}
         class="w-full px-3 py-2 rounded border border-gray-600 bg-[#1e1e1e] text-gray-200 text-sm placeholder-gray-500 focus:outline-none focus:border-gray-400 mb-2"
       />
       <p class="text-[10px] text-gray-500 mb-2">
-        Matched by name only - double-check the join date before adding someone
-        you don't recognize.
+        Type the start of their email. Only people who have logged in with a
+        verified email can be found.
       </p>
       <ul class="space-y-1 max-h-40 overflow-auto">
         {#each searchResults as candidate (candidate.id)}
@@ -140,9 +140,7 @@
           >
             <span class="font-mono truncate">
               {candidate.display_name}
-              <span class="text-gray-500">
-                · joined {new Date(candidate.created_at).toLocaleDateString()}
-              </span>
+              <span class="text-gray-500">· {candidate.masked_email}</span>
             </span>
             <span class="flex items-center gap-1 shrink-0">
               <select
