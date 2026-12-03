@@ -4,8 +4,4 @@ import type { RoomRole } from "../../RoomRole";
 /**
  * What someone opening an invite link sees before accepting it.
  */
-export type InvitePreview = { room_id: string, room_name: string, role: RoomRole, 
-/**
- * The caller's current role in the room, if they're already a member.
- */
-current_role: RoomRole | null, };
+export type InvitePreview = { room_id: string, room_name: string, role: RoomRole, current_role: RoomRole | null, };
