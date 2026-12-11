@@ -1,4 +1,6 @@
-import { generate_html } from "$lib/converter/pkg/converter";
+import init, { generate_html } from "$lib/converter/pkg/converter";
+
+export const converterReady = init();
 
 class PreviewState {
   html = $state("");
@@ -8,7 +10,8 @@ class PreviewState {
   scrollTick = $state(0);
   scrollBehavior: ScrollLogicalPosition = $state("nearest");
 
-  generatePreview = (script: string) => {
+  generatePreview = async (script: string) => {
+    await converterReady;
     this.html = generate_html(script);
     this.source = script;
   };
