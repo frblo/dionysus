@@ -1,5 +1,6 @@
 <script lang="ts">
   import Header from "$lib/common/Header.svelte";
+  import Version from "$lib/common/Version.svelte";
 </script>
 
 <svelte:head>
@@ -25,6 +26,19 @@
         To get started, simply create a new screenplay and start writing, given you
         possess the right permissions - otherwise contact the admin(s) responsible
         for your instance.
+      </p>
+    </section>
+
+    <section>
+      <h2
+        class="text-lg font-mono font-bold text-gray-100 mb-2 border-b border-gray-700 pb-1"
+      >
+        Build version
+      </h2>
+      <p class="text-sm text-gray-400 leading-relaxed font-mono">
+        This instance is currently running Dionysus <Version
+          class="text-sm text-gray-400"
+        />.
       </p>
     </section>
 
