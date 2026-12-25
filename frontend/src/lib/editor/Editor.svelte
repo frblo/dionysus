@@ -17,6 +17,7 @@
   import { editor } from "$lib/state/editor.svelte";
   import { sceneScanner } from "$lib/state/scenes.svelte";
   import { debounce } from "$lib/utils/debounce";
+  import { RuntimeScreenplay } from "$lib/converter/pkg/converter";
 
   // Decide on what protocol to use based on if its https or http
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
@@ -54,7 +55,8 @@
 
     const debouncedPreview = debounce(
       async (text: string, scrollOnPreview: boolean) => {
-        await preview.generatePreview(text);
+        const screenplay = new RuntimeScreenplay(text);
+        await preview.generatePreview(screenplay);
 
         if (!scrollOnPreview || !view) return;
 

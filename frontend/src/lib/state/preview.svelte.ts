@@ -1,24 +1,21 @@
-import init, { generate_html } from "$lib/converter/pkg/converter";
+import init, { RuntimeScreenplay } from "$lib/converter/pkg/converter";
 
 export const converterReady = init();
 
 class PreviewState {
   html = $state("");
-  source = $state("");
   /** Target position as a UTF-16 offset into the editor document. */
   targetPos = $state(0);
   scrollTick = $state(0);
   scrollBehavior: ScrollLogicalPosition = $state("nearest");
 
-  generatePreview = async (script: string) => {
+  generatePreview = async (screenplay: RuntimeScreenplay) => {
     await converterReady;
-    this.html = generate_html(script);
-    this.source = script;
+    this.html = screenplay.generate_html_preview();
   };
 
   reset = () => {
     this.html = "";
-    this.source = "";
     this.targetPos = 0;
     this.scrollTick = 0;
     this.scrollBehavior = "nearest";
