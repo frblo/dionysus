@@ -57,7 +57,9 @@ COPY frontend .
 RUN rm -rf src/lib/converter
 COPY --from=wasm-builder /app/wasm/pkg src/lib/converter/pkg/
 
-RUN npm run build
+ARG APP_VERSION=dev
+ARG APP_COMMIT=""
+RUN APP_VERSION="$APP_VERSION" APP_COMMIT="$APP_COMMIT" npm run build
 
 # ============================
 # Backend Builder Stages

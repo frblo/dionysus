@@ -1,6 +1,7 @@
 <script lang="ts">
   import { BoxArrowInRight } from "svelte-bootstrap-icons";
   import { page } from "$app/state";
+  import Version from "$lib/common/Version.svelte";
 
   let title = $state("");
   let typeSpeed = 150;
@@ -90,7 +91,7 @@
 </svelte:head>
 
 <main
-  class="flex flex-col items-center justify-center min-h-screen bg-[#1e1e1e] text-gray-100 p-4"
+  class="relative flex flex-col items-center justify-center min-h-screen bg-[#1e1e1e] text-gray-100 p-4"
 >
   <div class="text-center mb-12">
     <h1 class="title-text">
@@ -110,6 +111,10 @@
       </button>
     {/each}
   {/if}
+
+  <footer class="absolute bottom-4 left-0 right-0 text-center">
+    <Version />
+  </footer>
 </main>
 
 <style>

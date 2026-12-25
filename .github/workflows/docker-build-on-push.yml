@@ -25,3 +25,6 @@ jobs:
           push: false
           load: false
           no-cache: true
+          build-args: |
+            APP_VERSION=pr-${{ github.event.pull_request.number }}
+            APP_COMMIT=${{ github.sha }}
