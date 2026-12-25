@@ -13,6 +13,7 @@
     TypeItalic,
     TypeUnderline,
     CodeSlash,
+    PersonPlus,
   } from "svelte-bootstrap-icons";
 
   import Editor from "$lib/editor/Editor.svelte";
@@ -20,6 +21,8 @@
   import Settings from "$lib/editor/Settings.svelte";
   import ExportMenu from "$lib/export/ExportMenu.svelte";
   import Preview from "$lib/editor/Preview.svelte";
+  import ShareModal from "$lib/gallery/ShareModal.svelte";
+  import { GalleryModals, galleryState } from "$lib/state/gallery.svelte";
 
   import {
     editorViewSettings,
@@ -60,6 +63,9 @@
   const readOnly =
     page.data.roomInfo?.role === "viewer" &&
     sessionState.current?.global_role !== "admin";
+  const canShare =
+    page.data.roomInfo?.role === "owner" ||
+    sessionState.current?.global_role === "admin";
 
   const editorWidth = $derived(
     editorViewSettings.panelFocus === PanelFocus.EditorOnly
@@ -80,6 +86,13 @@
   function toggleSidebarMenu(menu: SidebarMenus) {
     editorViewSettings.sidebarMenuOpen =
       editorViewSettings.sidebarMenuOpen === menu ? SidebarMenus.None : menu;
+  }
+
+  function openShareModal() {
+    if (!roomId) return;
+
+    galleryState.targetedId = roomId;
+    galleryState.modalOpen = GalleryModals.Share;
   }
 
   afterNavigate(() => preview.reset());
@@ -196,6 +209,16 @@
           <ClockHistory />
         </button>
       </a>
+
+      {#if canShare}
+        <button
+          class="p-2 text-gray-400 hover:text-white transition-colors"
+          title="Share screenplay"
+          onclick={openShareModal}
+        >
+          <PersonPlus />
+        </button>
+      {/if}
     {/if}
   </Sidebar>
   <Outline {editorRef} />
@@ -224,3 +247,5 @@
     </section>
   </main>
 </div>
+
+<ShareModal />
