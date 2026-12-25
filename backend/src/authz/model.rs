@@ -75,6 +75,19 @@ impl RoomRole {
             RoomRole::Viewer => "viewer",
         }
     }
+
+    /// Whether holding `self` already grants everything `other` does.
+    /// [`Self::Owner`] >= [`Self::Editor`] >= [`Self::Viewer`].
+    pub fn includes(self, other: RoomRole) -> bool {
+        fn rank(role: RoomRole) -> u8 {
+            match role {
+                RoomRole::Viewer => 0,
+                RoomRole::Editor => 1,
+                RoomRole::Owner => 2,
+            }
+        }
+        rank(self) >= rank(other)
+    }
 }
 
 impl std::str::FromStr for RoomRole {

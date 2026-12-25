@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO room_invites (room_id, role)\n            VALUES ($1, $2)\n            ON CONFLICT (room_id, role) DO UPDATE\n            SET token = gen_random_uuid()\n            RETURNING token AS \"token!\"\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "token!",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "eed0f4baf16e8ff73d38b05b1411f04a6f1f8a1cbd79593c4a1ec34e9b5cb3b3"
+}

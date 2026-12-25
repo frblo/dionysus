@@ -196,8 +196,8 @@ impl AuthManager {
         Ok(self.identity.get_user(id).await?)
     }
 
-    pub async fn search_users(&self, query: &str) -> Result<Vec<User>, AuthError> {
-        Ok(self.identity.search_by_display_name(query).await?)
+    pub async fn search_users_by_email(&self, query: &str) -> Result<Vec<User>, AuthError> {
+        Ok(self.identity.search_by_email(query).await?)
     }
 
     pub async fn profile(&self, user_id: UserId) -> Result<Profile, AuthError> {
@@ -536,7 +536,7 @@ fn sanitize_next(next: Option<String>) -> Option<String> {
 
 /// Masks an email's local part down to its first character, e.g.
 /// `ada@example.com` -> `a***@example.com`.
-fn mask_email(email: &str) -> String {
+pub fn mask_email(email: &str) -> String {
     match email.split_once('@') {
         Some((local, domain)) => {
             let first = local.chars().next().map(String::from).unwrap_or_default();

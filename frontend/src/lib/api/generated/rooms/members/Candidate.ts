@@ -2,7 +2,7 @@
 import type { UserId } from "../../UserId";
 
 /**
- * The shape returned by [`search_candidates`]. Contains only the information
- * necessary for the member search.
+ * The shape returned by [`search_candidates`]. Contains only what's needed to pick
+ * the right person. The email is masked so search can't harvest addresses.
  */
-export type Candidate = { id: UserId, display_name: string, created_at: string, };
+export type Candidate = { id: UserId, display_name: string, masked_email: string, };

@@ -54,7 +54,7 @@
 
     const debouncedPreview = debounce(
       async (text: string, scrollOnPreview: boolean) => {
-        preview.generatePreview(text);
+        await preview.generatePreview(text);
 
         if (!scrollOnPreview || !view) return;
 

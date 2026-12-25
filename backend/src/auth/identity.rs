@@ -156,27 +156,24 @@ impl IdentityStore {
             .collect())
     }
 
-    /// Case-insensitive substring match on `display_name`, capped at 20
-    /// results.
+    /// Case-insensitive prefix match on `email`, capped at 10 results.
     ///
-    /// Placeholder user lookup for room sharing, used until a real solution,
-    /// e.g. email search or invite links, is implemented.
-    ///
-    /// Not a longterm solution since display names aren't unique.
-    ///
-    /// Requires 2+ characters in the query so it can't be used as a way to
-    /// browse every user's join date.
-    pub async fn search_by_display_name(&self, query: &str) -> Result<Vec<User>, Error> {
-        if query.trim().chars().count() < 2 {
+    /// Prefix rather than substring so a query like `@gmail.com` can't be
+    /// used to list every user on a domain, and 3+ characters for the same
+    /// reason. `starts_with` has no wildcards, so the query always matches
+    /// literally. Users without a verified email never match.
+    pub async fn search_by_email(&self, query: &str) -> Result<Vec<User>, Error> {
+        let query = query.trim();
+        if query.chars().count() < 3 {
             return Ok(Vec::new());
         }
 
         let rows = sqlx::query!(
             r#"SELECT user_id AS "user_id!: UserId", display_name, email, created_at
                FROM users
-               WHERE display_name ILIKE '%' || $1 || '%'
-               ORDER BY display_name
-               LIMIT 20"#,
+               WHERE starts_with(lower(email), lower($1))
+               ORDER BY email
+               LIMIT 10"#,
             query
         )
         .fetch_all(self.db.pool())
@@ -493,39 +490,6 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn search_matches_substring_case_insensitively(pool: sqlx::PgPool) {
-        let store = IdentityStore::new(Db::new(pool));
-
-        store
-            .resolve_or_create("google", "a", "Ada Lovelace", None)
-            .await
-            .unwrap();
-        store
-            .resolve_or_create("google", "b", "Bob", None)
-            .await
-            .unwrap();
-
-        let results = store.search_by_display_name("lovelace").await.unwrap();
-
-        assert_eq!(results.len(), 1);
-        assert_eq!(results[0].display_name, "Ada Lovelace");
-    }
-
-    #[sqlx::test]
-    async fn search_rejects_short_queries(pool: sqlx::PgPool) {
-        let store = IdentityStore::new(Db::new(pool));
-
-        store
-            .resolve_or_create("google", "a", "A", None)
-            .await
-            .unwrap();
-
-        let results = store.search_by_display_name("a").await.unwrap();
-
-        assert!(results.is_empty());
-    }
-
-    #[sqlx::test]
     async fn find_user_id_by_identity_finds_a_known_identity(pool: sqlx::PgPool) {
         let store = IdentityStore::new(Db::new(pool));
 
@@ -644,5 +608,71 @@ mod tests {
 
         assert_eq!(resolved, id);
         assert!(!is_new);
+    }
+
+    #[sqlx::test]
+    async fn search_by_email_matches_prefix_case_insensitively(pool: sqlx::PgPool) {
+        let store = IdentityStore::new(Db::new(pool));
+
+        store
+            .resolve_or_create("google", "a", "Ada", Some("ada@example.com"))
+            .await
+            .unwrap();
+        store
+            .resolve_or_create("google", "b", "Bob", Some("bob@example.com"))
+            .await
+            .unwrap();
+        store
+            .resolve_or_create("google", "c", "No Email", None)
+            .await
+            .unwrap();
+
+        let results = store.search_by_email("ADA@ex").await.unwrap();
+
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].display_name, "Ada");
+    }
+
+    #[sqlx::test]
+    async fn search_by_email_does_not_match_substrings(pool: sqlx::PgPool) {
+        let store = IdentityStore::new(Db::new(pool));
+
+        store
+            .resolve_or_create("google", "a", "Ada", Some("ada@example.com"))
+            .await
+            .unwrap();
+
+        assert!(
+            store
+                .search_by_email("@example.com")
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[sqlx::test]
+    async fn search_by_email_treats_wildcards_literally(pool: sqlx::PgPool) {
+        let store = IdentityStore::new(Db::new(pool));
+
+        store
+            .resolve_or_create("google", "a", "Ada", Some("ada@example.com"))
+            .await
+            .unwrap();
+
+        assert!(store.search_by_email("%%%").await.unwrap().is_empty());
+        assert!(store.search_by_email("a_a").await.unwrap().is_empty());
+    }
+
+    #[sqlx::test]
+    async fn search_by_email_rejects_short_queries(pool: sqlx::PgPool) {
+        let store = IdentityStore::new(Db::new(pool));
+
+        store
+            .resolve_or_create("google", "a", "Ada", Some("ad@example.com"))
+            .await
+            .unwrap();
+
+        assert!(store.search_by_email("ad").await.unwrap().is_empty());
     }
 }

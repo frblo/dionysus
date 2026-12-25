@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onMount, onDestroy, untrack } from "svelte";
 
-  import { preview } from "$lib/state/preview.svelte";
-  import init, { get_css } from "$lib/converter/pkg/converter";
+  import { preview, converterReady } from "$lib/state/preview.svelte";
+  import { get_css } from "$lib/converter/pkg/converter";
   import { scrollPreviewToPos } from "$lib/editor/scroll";
   import { utf8ToUtf16Offset } from "$lib/editor/offsets";
   import { editor } from "$lib/state/editor.svelte";
@@ -12,7 +12,7 @@
 
   onMount(async () => {
     styleEl = document.createElement("style");
-    await init();
+    await converterReady;
     styleEl.textContent = get_css();
     document.head.appendChild(styleEl);
   });
