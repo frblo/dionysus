@@ -2,6 +2,7 @@ mod admin;
 mod app;
 mod auth;
 mod authz;
+mod cli;
 mod config;
 mod db;
 mod logging;
@@ -12,12 +13,19 @@ mod ws;
 
 use std::net::SocketAddr;
 
+use clap::Parser;
 use sqlx::PgPool;
 
-use crate::{auth::AuthManager, db::Db};
+use crate::{
+    auth::AuthManager,
+    cli::{Cli, CliEngine},
+    db::Db,
+};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    let cli = Cli::parse();
+
     let config = config::Config::new()?;
 
     logging::init_tracing(&config)?;
@@ -25,8 +33,6 @@ async fn main() -> anyhow::Result<()> {
     std::panic::set_hook(Box::new(|info| {
         tracing::error!(panic = %info, "panic occurred");
     }));
-
-    let addr: SocketAddr = SocketAddr::new(config.listener.ip, config.listener.port);
 
     let pool = PgPool::connect(&config.database.url).await?;
     tracing::info!("connected to database");
@@ -38,19 +44,27 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!("database migrations applied");
 
     let db = Db::new(pool);
+
     let auth = AuthManager::new(&config, db.clone()).await?;
 
     let state = state::AppState::new(db, auth, config.hive.as_ref()).await?;
 
-    let app = app::router(state);
-    tracing::info!("application initialized");
+    if cli.some() {
+        let cli_engine = CliEngine::new(cli, state);
+        cli_engine.run().await?;
+    } else {
+        let addr: SocketAddr = SocketAddr::new(config.listener.ip, config.listener.port);
 
-    let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
-    tracing::info!(addr = %listener.local_addr().unwrap(), "listening for connections");
+        let app = app::router(state);
+        tracing::info!("application initialized");
 
-    axum::serve(listener, app.into_make_service())
-        .await
-        .unwrap();
+        let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
+        tracing::info!(addr = %listener.local_addr().unwrap(), "listening for connections");
+
+        axum::serve(listener, app.into_make_service())
+            .await
+            .unwrap();
+    }
 
     Ok(())
 }

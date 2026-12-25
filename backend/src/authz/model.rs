@@ -18,6 +18,12 @@ impl From<&Session> for Actor {
     }
 }
 
+impl From<UserId> for Actor {
+    fn from(id: UserId) -> Self {
+        Self { id }
+    }
+}
+
 /// The different actions one can do with a room.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RoomAction {

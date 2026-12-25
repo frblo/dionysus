@@ -45,6 +45,12 @@ impl fmt::Display for UserId {
     }
 }
 
+impl From<Uuid> for UserId {
+    fn from(value: Uuid) -> Self {
+        Self(value)
+    }
+}
+
 #[derive(Clone)]
 pub struct IdentityStore {
     db: Db,
