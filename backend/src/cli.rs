@@ -2,9 +2,28 @@ use std::io::{BufWriter, Write};
 
 use clap::{ArgGroup, Parser};
 use colored::{ColoredString, Colorize};
+use thiserror::Error;
 use uuid::Uuid;
 
 use crate::{auth::UserId, authz::GlobalRole, state::AppState};
+
+#[derive(Debug, Error)]
+pub enum Error {
+    #[error(transparent)]
+    Auth(#[from] crate::auth::AuthError),
+
+    #[error(transparent)]
+    Authz(#[from] crate::authz::Error),
+
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+
+    #[error("invalid user id: {0}")]
+    InvalidUserId(#[from] uuid::Error),
+
+    #[error("invalid role passed to CLI")]
+    InvalidRole,
+}
 
 #[derive(Debug, Parser)]
 #[command(name = "dionysus", version, about = "Dionysus server CLI", group(
@@ -14,7 +33,7 @@ use crate::{auth::UserId, authz::GlobalRole, state::AppState};
         .required(false)
 ))]
 pub struct Cli {
-    /// List all users currently in the database.
+    /// List all users currently registered in the database.
     #[arg(long, default_value_t = false)]
     list_users: bool,
 
@@ -22,7 +41,7 @@ pub struct Cli {
     #[arg(long, default_value_t = false)]
     list_admins: bool,
 
-    /// Grant a (pre-existing) user a certain role. This ignores the previous role.
+    /// Grant a (pre-existing) user a certain role. This ignores their previous role.
     #[arg(long, num_args = 2, value_names = ["USER", "ROLE"])]
     set_role: Option<Vec<String>>,
 }
@@ -43,7 +62,7 @@ impl CliEngine {
         CliEngine { cli, state }
     }
 
-    pub async fn run(mut self) -> anyhow::Result<()> {
+    pub async fn run(mut self) -> Result<(), Error> {
         if self.cli.list_users {
             self.list_users().await?;
         } else if self.cli.list_admins {
@@ -57,7 +76,7 @@ impl CliEngine {
         Ok(())
     }
 
-    async fn list_users(&self) -> anyhow::Result<()> {
+    async fn list_users(&self) -> Result<(), Error> {
         let mut output = BufWriter::new(std::io::stdout());
 
         let users = self.state.auth.list_users().await?;
@@ -85,7 +104,7 @@ impl CliEngine {
         Ok(())
     }
 
-    async fn list_admins(&self) -> anyhow::Result<()> {
+    async fn list_admins(&self) -> Result<(), Error> {
         let mut output = BufWriter::new(std::io::stdout());
 
         let users = self.state.auth.list_users().await?;
@@ -99,12 +118,20 @@ impl CliEngine {
         Ok(())
     }
 
-    async fn set_role(&mut self) -> anyhow::Result<()> {
+    async fn set_role(&mut self) -> Result<(), Error> {
         let mut output = BufWriter::new(std::io::stdout());
 
-        let args = self.cli.set_role.as_mut().expect("oh no");
-        let role_str = args.pop().expect("Role should exist");
-        let id_str = args.pop().expect("Id should exist");
+        let args = self
+            .cli
+            .set_role
+            .as_mut()
+            .expect("set_role was called without correct arguments");
+        let role_str = args
+            .pop()
+            .expect("set_role input vec should contain two arguments");
+        let id_str = args
+            .pop()
+            .expect("set_role input vec should contain two arguments");
 
         let id = Uuid::parse_str(&id_str)?;
 
@@ -112,7 +139,7 @@ impl CliEngine {
             "admin" => GlobalRole::Admin,
             "user" => GlobalRole::User,
             "guest" => GlobalRole::Guest,
-            _ => todo!(),
+            _ => return Err(Error::InvalidRole),
         };
 
         self.state
