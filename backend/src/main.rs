@@ -17,7 +17,7 @@ use clap::Parser;
 use sqlx::PgPool;
 
 use crate::{
-    auth::AuthManager,
+    auth::{AuthManager, IdentityStore, UserEvents},
     cli::{Cli, CliEngine},
     db::Db,
 };
@@ -28,7 +28,7 @@ async fn main() -> anyhow::Result<()> {
 
     let config = config::Config::new()?;
 
-    logging::init_tracing(&config)?;
+    logging::init_tracing(&config, cli.some())?;
 
     std::panic::set_hook(Box::new(|info| {
         tracing::error!(panic = %info, "panic occurred");
@@ -45,14 +45,16 @@ async fn main() -> anyhow::Result<()> {
 
     let db = Db::new(pool);
 
-    let auth = AuthManager::new(&config, db.clone()).await?;
-
-    let state = state::AppState::new(db, auth, config.hive.as_ref()).await?;
-
     if cli.some() {
-        let cli_engine = CliEngine::new(cli, state);
+        let identity = IdentityStore::new(db.clone());
+        let authz = state::build_authz(db, config.hive.as_ref(), UserEvents::new())?;
+        let cli_engine = CliEngine::new(cli, identity, authz);
         cli_engine.run().await?;
     } else {
+        let auth = AuthManager::new(&config, db.clone()).await?;
+
+        let state = state::AppState::new(db, auth, config.hive.as_ref()).await?;
+
         let addr: SocketAddr = SocketAddr::new(config.listener.ip, config.listener.port);
 
         let app = app::router(state);

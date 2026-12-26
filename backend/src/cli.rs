@@ -5,12 +5,15 @@ use colored::{ColoredString, Colorize};
 use thiserror::Error;
 use uuid::Uuid;
 
-use crate::{auth::UserId, authz::GlobalRole, state::AppState};
+use crate::{
+    auth::{IdentityError, IdentityStore, UserId},
+    authz::{AuthzManager, GlobalRole},
+};
 
 #[derive(Debug, Error)]
 pub enum Error {
     #[error(transparent)]
-    Auth(#[from] crate::auth::AuthError),
+    Identity(#[from] IdentityError),
 
     #[error(transparent)]
     Authz(#[from] crate::authz::Error),
@@ -42,7 +45,8 @@ pub struct Cli {
     list_admins: bool,
 
     /// Grant a (pre-existing) user a certain role. This ignores their previous role.
-    #[arg(long, num_args = 2, value_names = ["USER", "ROLE"])]
+    /// Only works with global roles not managed with hive.
+    #[arg(long, num_args = 2, value_names = ["USER_ID", "ROLE"])]
     set_role: Option<Vec<String>>,
 }
 
@@ -54,12 +58,17 @@ impl Cli {
 
 pub struct CliEngine {
     cli: Cli,
-    state: AppState,
+    identity: IdentityStore,
+    authz: AuthzManager,
 }
 
 impl CliEngine {
-    pub fn new(cli: Cli, state: AppState) -> Self {
-        CliEngine { cli, state }
+    pub fn new(cli: Cli, identity: IdentityStore, authz: AuthzManager) -> Self {
+        CliEngine {
+            cli,
+            identity,
+            authz,
+        }
     }
 
     pub async fn run(mut self) -> Result<(), Error> {
@@ -79,7 +88,7 @@ impl CliEngine {
     async fn list_users(&self) -> Result<(), Error> {
         let mut output = BufWriter::new(std::io::stdout());
 
-        let users = self.state.auth.list_users().await?;
+        let users = self.identity.list_users().await?;
         writeln!(
             &mut output,
             "Listing users with their roles, separated by newlines. \
@@ -91,7 +100,7 @@ impl CliEngine {
         )?;
 
         for u in users {
-            let role = self.state.authz.global_role(&u.id.into()).await?;
+            let role = self.authz.global_role(&u.id.into()).await?;
             writeln!(
                 &mut output,
                 "{} ({}) {}",
@@ -107,9 +116,9 @@ impl CliEngine {
     async fn list_admins(&self) -> Result<(), Error> {
         let mut output = BufWriter::new(std::io::stdout());
 
-        let users = self.state.auth.list_users().await?;
+        let users = self.identity.list_users().await?;
         for u in users {
-            let role = self.state.authz.global_role(&u.id.into()).await?;
+            let role = self.authz.global_role(&u.id.into()).await?;
             if role == GlobalRole::Admin {
                 writeln!(&mut output, "{}", u.display_name,)?;
             }
@@ -142,8 +151,7 @@ impl CliEngine {
             _ => return Err(Error::InvalidRole),
         };
 
-        self.state
-            .authz
+        self.authz
             .set_global_role(&UserId::from(id).into(), role)
             .await?;
 

@@ -94,11 +94,12 @@ FROM debian:trixie-slim AS runtime
 RUN apt-get update && apt-get install -y ca-certificates && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /usr/local/bin/
-COPY --from=back-builder /app/backend/target/release/backend ./backend
+COPY --from=back-builder /app/backend/target/release/backend ./dionysus
 COPY --from=front-builder /usr/src/dionysus/frontend/build ./build
 
 # If configured to something else you should set it manually when used.
 # e.g. by `-p` flag or ports in a compose file.
 EXPOSE 8000
 
-CMD [ "./backend" ]
+# Runs the server by default; CLI flags (e.g. `--list-users`) are passed to the binary.
+ENTRYPOINT ["/usr/local/bin/dionysus"]
