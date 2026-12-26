@@ -28,6 +28,7 @@ pub enum Error {
     InvalidRole,
 }
 
+/// CLI parser managed via [`clap`].
 #[derive(Debug, Parser)]
 #[command(name = "dionysus", version, about = "Dionysus server CLI", group(
     ArgGroup::new("mode")
@@ -51,11 +52,13 @@ pub struct Cli {
 }
 
 impl Cli {
+    /// Checks if any of the CLI commands have been called.
     pub fn some(&self) -> bool {
         self.list_users || self.list_admins || self.set_role.is_some()
     }
 }
 
+/// The engine behind the [`Cli`], which manages the underlying operations.
 pub struct CliEngine {
     cli: Cli,
     identity: IdentityStore,
@@ -71,6 +74,8 @@ impl CliEngine {
         }
     }
 
+    /// Runs the [`CliEngine`] command which has been passed. Assumes that two commands cannot be
+    /// passed at the same time.
     pub async fn run(mut self) -> Result<(), Error> {
         if self.cli.list_users {
             self.list_users().await?;
@@ -117,16 +122,23 @@ impl CliEngine {
         let mut output = BufWriter::new(std::io::stdout());
 
         let users = self.identity.list_users().await?;
+        writeln!(
+            &mut output,
+            "Listing all users with the admin role, separated by newlines.\n\
+            DISPLAY_NAME USER_ID",
+        )?;
+
         for u in users {
             let role = self.authz.global_role(&u.id.into()).await?;
             if role == GlobalRole::Admin {
-                writeln!(&mut output, "{}", u.display_name,)?;
+                writeln!(&mut output, "{} {}", u.display_name, u.id)?;
             }
         }
 
         Ok(())
     }
 
+    /// Grant a registered user a global role. This does not affect roles managed by `hive`.
     async fn set_role(&mut self) -> Result<(), Error> {
         let mut output = BufWriter::new(std::io::stdout());
 
