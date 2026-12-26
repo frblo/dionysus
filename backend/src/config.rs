@@ -10,7 +10,7 @@ pub struct Config {
     pub listener: Listener,
     pub database: Database,
     pub logging: Logging,
-    pub oidc: Oidc,
+    pub oidc: Option<Oidc>,
     pub hive: Option<Hive>,
 }
 

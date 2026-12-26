@@ -28,7 +28,7 @@ use crate::db::Db;
 use crate::state::AppState;
 use crate::ttl_store::TtlStore;
 
-pub use identity::{IdentityStore, User, UserId};
+pub use identity::{Error as IdentityError, IdentityStore, User, UserId};
 pub use session::AuthSession;
 pub use session::Session;
 pub use user_events::{UserEvent, UserEvents};
@@ -64,6 +64,9 @@ pub enum AuthError {
 
     #[error("identity resolution failed: {0}")]
     Identity(#[from] identity::Error),
+
+    #[error("missing required `oidc` configuration")]
+    MissingOidcConfig,
 
     #[error("authorization backend error: {0}")]
     Authz(#[from] crate::authz::Error),
@@ -136,7 +139,8 @@ pub struct AuthManager {
 
 impl AuthManager {
     pub async fn new(cfg: &Config, db: Db) -> Result<Self, AuthError> {
-        let oidc = OidcRegistry::new(&cfg.oidc)
+        let oidc_config = cfg.oidc.as_ref().ok_or(AuthError::MissingOidcConfig)?;
+        let oidc = OidcRegistry::new(oidc_config)
             .await
             .map_err(|e| AuthError::Initialization {
                 source: Box::new(e),
@@ -154,7 +158,7 @@ impl AuthManager {
             sessions: sessions.clone(),
             events: UserEvents::new(),
             identity: IdentityStore::new(db),
-            external_base_url: cfg.oidc.external_base_url.clone(),
+            external_base_url: oidc_config.external_base_url.clone(),
         };
 
         tokio::spawn(async move {
@@ -590,7 +594,7 @@ impl IntoResponse for AuthError {
             }
             AuthError::Identity(_) => (StatusCode::INTERNAL_SERVER_ERROR, "identity_backend_error"),
             AuthError::Authz(_) => (StatusCode::INTERNAL_SERVER_ERROR, "authz_backend_error"),
-            AuthError::Initialization { source: _ } => {
+            AuthError::Initialization { source: _ } | AuthError::MissingOidcConfig => {
                 unreachable!("Should never call this from an Axum thing")
             }
         };

@@ -14,6 +14,22 @@ This starts the application, a local `PostgreSQL` instance, and a mock OIDC prov
 
 For production deployments, use the published Docker image and configure it as described in the [Configuration](#configuration) section. Mount a configuration file to `/etc/dionysus/config.toml` or set `DIONYSUS_` environment variables as needed.
 
+### Server CLI
+
+Dionysus has a rudimentary server CLI for emergency use. The image entrypoint is the server binary, so CLI subcommands can be passed directly. While the server container is running:
+
+```sh
+docker compose exec dionysus dionysus list-users
+```
+
+For a one-off container with the same configuration and network:
+
+```sh
+docker compose run --rm dionysus list-users
+```
+
+The CLI only requires `database.url` (and `hive.*` if configured). With plain `docker run`, pass the same config/environment and database network, then the CLI subcommand. Pass the `-h` or `--help` flag for information about the available commands.
+
 ## Development
 
 ### Local test users
