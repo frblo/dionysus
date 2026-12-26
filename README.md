@@ -16,7 +16,7 @@ For production deployments, use the published Docker image and configure it as d
 
 ### Server CLI
 
-Dionysus has a rudamentary server CLI for emergency use. The image entrypoint is the server binary, so CLI flags can be passed directly. While the server container is running:
+Dionysus has a rudimentary server CLI for emergency use. The image entrypoint is the server binary, so CLI flags can be passed directly. While the server container is running:
 
 ```sh
 docker compose exec dionysus dionysus --list-users

@@ -24,8 +24,16 @@ pub enum Error {
     #[error("invalid user id: {0}")]
     InvalidUserId(#[from] uuid::Error),
 
-    #[error("invalid role passed to CLI")]
-    InvalidRole,
+    #[error("user not found: {0}")]
+    UserNotFound(UserId),
+
+    #[error("invalid role {0:?}; expected one of: admin, user, guest")]
+    InvalidRole(String),
+
+    #[error(
+        "global roles are managed externally (e.g. by Hive) and cannot be changed from the CLI"
+    )]
+    RoleManagementDisabled,
 }
 
 /// CLI parser managed via [`clap`].
@@ -59,6 +67,8 @@ impl Cli {
 }
 
 /// The engine behind the [`Cli`], which manages the underlying operations.
+///
+/// Note that CLI commands run in a separate process from any running server.
 pub struct CliEngine {
     cli: Cli,
     identity: IdentityStore,
@@ -76,13 +86,21 @@ impl CliEngine {
 
     /// Runs the [`CliEngine`] command which has been passed. Assumes that two commands cannot be
     /// passed at the same time.
-    pub async fn run(mut self) -> Result<(), Error> {
+    pub async fn run(self) -> Result<(), Error> {
+        let mut output = BufWriter::new(std::io::stdout());
+        self.run_with_writer(&mut output).await?;
+        output.flush()?;
+        Ok(())
+    }
+
+    /// Same as [`Self::run`], but writes command output to the given writer.
+    async fn run_with_writer<W: Write>(mut self, output: &mut W) -> Result<(), Error> {
         if self.cli.list_users {
-            self.list_users().await?;
+            self.list_users(output).await?;
         } else if self.cli.list_admins {
-            self.list_admins().await?;
+            self.list_admins(output).await?;
         } else if self.cli.set_role.is_some() {
-            self.set_role().await?;
+            self.set_role(output).await?;
         } else {
             unreachable!();
         }
@@ -90,15 +108,13 @@ impl CliEngine {
         Ok(())
     }
 
-    async fn list_users(&self) -> Result<(), Error> {
-        let mut output = BufWriter::new(std::io::stdout());
-
+    async fn list_users<W: Write>(&self, output: &mut W) -> Result<(), Error> {
         let users = self.identity.list_users().await?;
         writeln!(
-            &mut output,
+            output,
             "Listing users with their roles, separated by newlines. \
             Global roles are denoted as Admin ({}), User ({}) and Guest ({}).\n\
-            DISPLAY_NAME (GLOBAL_ROLE) USER_ID",
+            DISPLAY_NAME (GLOBAL_ROLE) USER_ID EMAIL",
             global_role_to_colored_string(&GlobalRole::Admin),
             global_role_to_colored_string(&GlobalRole::User),
             global_role_to_colored_string(&GlobalRole::Guest),
@@ -107,23 +123,22 @@ impl CliEngine {
         for u in users {
             let role = self.authz.global_role(&u.id.into()).await?;
             writeln!(
-                &mut output,
-                "{} ({}) {}",
+                output,
+                "{} ({}) {} {}",
                 u.display_name,
                 global_role_to_colored_string(&role),
                 u.id,
+                u.email.as_deref().unwrap_or("-"),
             )?;
         }
 
         Ok(())
     }
 
-    async fn list_admins(&self) -> Result<(), Error> {
-        let mut output = BufWriter::new(std::io::stdout());
-
+    async fn list_admins<W: Write>(&self, output: &mut W) -> Result<(), Error> {
         let users = self.identity.list_users().await?;
         writeln!(
-            &mut output,
+            output,
             "Listing all users with the admin role, separated by newlines.\n\
             DISPLAY_NAME USER_ID",
         )?;
@@ -131,7 +146,7 @@ impl CliEngine {
         for u in users {
             let role = self.authz.global_role(&u.id.into()).await?;
             if role == GlobalRole::Admin {
-                writeln!(&mut output, "{} {}", u.display_name, u.id)?;
+                writeln!(output, "{} {}", u.display_name, u.id)?;
             }
         }
 
@@ -139,9 +154,7 @@ impl CliEngine {
     }
 
     /// Grant a registered user a global role. This does not affect roles managed by `hive`.
-    async fn set_role(&mut self) -> Result<(), Error> {
-        let mut output = BufWriter::new(std::io::stdout());
-
+    async fn set_role<W: Write>(&mut self, output: &mut W) -> Result<(), Error> {
         let args = self
             .cli
             .set_role
@@ -155,20 +168,24 @@ impl CliEngine {
             .expect("set_role input vec should contain two arguments");
 
         let id = Uuid::parse_str(&id_str)?;
+        let role: GlobalRole = role_str
+            .to_lowercase()
+            .parse()
+            .map_err(|_| Error::InvalidRole(role_str))?;
 
-        let role = match role_str.to_lowercase().as_str() {
-            "admin" => GlobalRole::Admin,
-            "user" => GlobalRole::User,
-            "guest" => GlobalRole::Guest,
-            _ => return Err(Error::InvalidRole),
-        };
+        if !self.authz.role_management_enabled() {
+            return Err(Error::RoleManagementDisabled);
+        }
 
-        self.authz
-            .set_global_role(&UserId::from(id).into(), role)
-            .await?;
+        let user_id = id.into();
+        if self.identity.get_user(user_id).await?.is_none() {
+            return Err(Error::UserNotFound(user_id));
+        }
+
+        self.authz.set_global_role(&user_id.into(), role).await?;
 
         writeln!(
-            &mut output,
+            output,
             "Successfully set user {} to {}.",
             id,
             global_role_to_colored_string(&role)
