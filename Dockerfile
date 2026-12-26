@@ -101,5 +101,5 @@ COPY --from=front-builder /usr/src/dionysus/frontend/build ./build
 # e.g. by `-p` flag or ports in a compose file.
 EXPOSE 8000
 
-# Runs the server by default; CLI flags (e.g. `--list-users`) are passed to the binary.
+# Runs the server by default; CLI subcommands (e.g. `list-users`) are passed to the binary.
 ENTRYPOINT ["/usr/local/bin/dionysus"]

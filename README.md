@@ -16,19 +16,19 @@ For production deployments, use the published Docker image and configure it as d
 
 ### Server CLI
 
-Dionysus has a rudimentary server CLI for emergency use. The image entrypoint is the server binary, so CLI flags can be passed directly. While the server container is running:
+Dionysus has a rudimentary server CLI for emergency use. The image entrypoint is the server binary, so CLI subcommands can be passed directly. While the server container is running:
 
 ```sh
-docker compose exec dionysus dionysus --list-users
+docker compose exec dionysus dionysus list-users
 ```
 
 For a one-off container with the same configuration and network:
 
 ```sh
-docker compose run --rm dionysus --list-users
+docker compose run --rm dionysus list-users
 ```
 
-The CLI only requires `database.url` (and `hive.*` if configured). With plain `docker run`, pass the same config/environment and database network, then the CLI flag. Pass the `-h` or `--help` flag for information about the available commands.
+The CLI only requires `database.url` (and `hive.*` if configured). With plain `docker run`, pass the same config/environment and database network, then the CLI subcommand. Pass the `-h` or `--help` flag for information about the available commands.
 
 ## Development
 
